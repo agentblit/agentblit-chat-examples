@@ -2,27 +2,18 @@
 
 import { generateId, type UIMessage } from "ai";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
+  ChatApiError,
   deleteThread,
   listThreads,
   loadThreadMessages,
   type ThreadSummary,
 } from "@/lib/api";
-import {
-  ChatApiError,
-  getChatAccessToken,
-  startChatLoginRedirect,
-  startChatSignOutRedirect,
-} from "@/lib/auth";
 import { ChatPanel } from "./chat-panel";
 import { Sidebar } from "./sidebar";
 
-type AuthGate = "signin" | "forbidden" | null;
-
 type Props = {
-  appUrl: string;
-  agentId: string;
   chatUrl: string;
   threadsUrl: string;
   uploadUrl: string;
@@ -31,8 +22,6 @@ type Props = {
 };
 
 export function ChatApp({
-  appUrl,
-  agentId,
   chatUrl,
   threadsUrl,
   uploadUrl,
@@ -44,95 +33,34 @@ export function ChatApp({
   const [loadingThread, setLoadingThread] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [error, setError] = useState("");
-  const [authGate, setAuthGate] = useState<AuthGate>(null);
-  const [canSignOut, setCanSignOut] = useState(false);
-  const signInStarted = useRef(false);
-
-  const applyAuthError = useCallback((err: unknown) => {
-    if (err instanceof ChatApiError) {
-      if (err.status === 401) {
-        setAuthGate("signin");
-        setError("");
-        return;
-      }
-      if (err.status === 403) {
-        setAuthGate("forbidden");
-        setError("");
-        return;
-      }
-    }
-    setError(err instanceof Error ? err.message : "Failed to load threads");
-  }, []);
 
   const refreshThreads = useCallback(async () => {
     try {
-      setThreads(await listThreads(threadsUrl, agentId));
-      setAuthGate(null);
+      setThreads(await listThreads(threadsUrl));
       setError("");
     } catch (err) {
-      applyAuthError(err);
+      setError(err instanceof Error ? err.message : "Failed to load threads");
     }
-  }, [agentId, applyAuthError, threadsUrl]);
-
-  const signIn = useCallback(() => {
-    startChatLoginRedirect({ appUrl, agentId });
-  }, [agentId, appUrl]);
-
-  const signOut = useCallback(() => {
-    startChatSignOutRedirect({ appUrl, agentId });
-  }, [agentId, appUrl]);
+  }, [threadsUrl]);
 
   useEffect(() => {
     void refreshThreads();
   }, [refreshThreads]);
 
   useEffect(() => {
-    setCanSignOut(Boolean(getChatAccessToken(agentId)));
-  }, [agentId]);
-
-  // First visit needing auth — go straight to Agentblit login.
-  useEffect(() => {
-    if (authGate !== "signin") {
-      signInStarted.current = false;
-      return;
-    }
-    if (signInStarted.current) return;
-    signInStarted.current = true;
-    signIn();
-  }, [authGate, signIn]);
-
-  useEffect(() => {
-    if (authGate) {
-      setLoadingThread(false);
-      return;
-    }
-
     let cancelled = false;
     setLoadingThread(true);
     setInitialMessages([]);
-    setError("");
 
     void (async () => {
       try {
-        const messages = await loadThreadMessages(
-          threadsUrl,
-          threadId,
-          agentId,
-        );
-        if (cancelled) return;
-        setInitialMessages(messages);
+        const messages = await loadThreadMessages(threadsUrl, threadId);
+        if (!cancelled) setInitialMessages(messages);
       } catch (err) {
-        // New thread id that is not on the server yet — start empty.
-        // Auth failures are handled by the threads probe above.
-        if (err instanceof ChatApiError && err.status === 404) {
-          if (!cancelled) setInitialMessages([]);
-        } else if (
-          err instanceof ChatApiError &&
-          (err.status === 401 || err.status === 403)
-        ) {
-          if (!cancelled) applyAuthError(err);
-        } else if (!cancelled) {
-          setInitialMessages([]);
+        // A new thread id is not on the server yet, so it starts empty.
+        const isNew = err instanceof ChatApiError && err.status === 404;
+        if (!cancelled && !isNew) {
+          setError(err instanceof Error ? err.message : "Failed to load messages");
         }
       } finally {
         if (!cancelled) setLoadingThread(false);
@@ -142,7 +70,7 @@ export function ChatApp({
     return () => {
       cancelled = true;
     };
-  }, [agentId, applyAuthError, authGate, threadId, threadsUrl]);
+  }, [threadId, threadsUrl]);
 
   function startNewThread() {
     router.push(`/c/${generateId()}`);
@@ -156,45 +84,13 @@ export function ChatApp({
   async function removeThread(id: string) {
     if (!window.confirm("Delete this chat?")) return;
     try {
-      await deleteThread(threadsUrl, id, agentId);
+      await deleteThread(threadsUrl, id);
       setThreads((prev) => prev.filter((thread) => thread.id !== id));
       if (id === threadId) startNewThread();
       setError("");
     } catch (err) {
-      if (err instanceof ChatApiError && (err.status === 401 || err.status === 403)) {
-        applyAuthError(err);
-        return;
-      }
       setError(err instanceof Error ? err.message : "Failed to delete thread");
     }
-  }
-
-  if (authGate === "signin") {
-    return (
-      <div className="flex h-dvh flex-col items-center justify-center gap-3 px-6 text-center">
-        <p className="text-sm text-muted-foreground">Redirecting to sign in…</p>
-        {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      </div>
-    );
-  }
-
-  if (authGate === "forbidden") {
-    return (
-      <div className="flex h-dvh flex-col items-center justify-center gap-3 px-6 text-center">
-        <p className="text-sm font-medium text-foreground">No access</p>
-        <p className="text-sm text-muted-foreground">
-          You are signed in, but this agent is limited to specific users.
-        </p>
-        <button
-          type="button"
-          className="cursor-pointer text-sm text-muted-foreground underline hover:text-foreground"
-          onClick={signOut}
-        >
-          Sign out
-        </button>
-        {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      </div>
-    );
   }
 
   return (
@@ -208,7 +104,6 @@ export function ChatApp({
           onSelect={openThread}
           onDelete={(id) => void removeThread(id)}
           onCollapse={() => setSidebarOpen(false)}
-          onSignOut={canSignOut ? signOut : undefined}
         />
       ) : null}
 
@@ -221,7 +116,6 @@ export function ChatApp({
         {!loadingThread ? (
           <ChatPanel
             key={threadId}
-            agentId={agentId}
             chatUrl={chatUrl}
             uploadUrl={uploadUrl}
             threadId={threadId}

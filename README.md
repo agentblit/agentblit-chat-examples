@@ -22,7 +22,7 @@ cd /path/to/agentblit && pnpm dev   # usually :3000
 # Terminal B — pick one example
 cd simplest   # or full
 cp .env.example .env.local
-# set NEXT_PUBLIC_AGENTBLIT_AGENT_ID=...
+# set NEXT_PUBLIC_AGENTBLIT_AGENT_ID and AGENTBLIT_CHAT_SECRET
 pnpm install
 pnpm dev
 ```
@@ -32,7 +32,7 @@ pnpm dev
 ```http
 POST {API_BASE}/api/v2/agents/{agentId}/chat
 Content-Type: application/json
-Authorization: Bearer <chat-jwt>   # required when agent access is not public
+Authorization: Bearer <token>
 
 { "id": "<thread id>", "messages": [ /* AI SDK UI messages */ ] }
 ```
@@ -42,22 +42,24 @@ Authorization: Bearer <chat-jwt>   # required when agent access is not public
 - Approvals / elicitation resume the same assistant message.
 - Optional: threads CRUD and file upload (used by `full/`).
 
-### Auth (non-public agents)
+### Auth
 
-Agent access is set in the Agentblit console (**Access**): `public`,
-`authenticated`, or `allowlist`.
+Every request needs a bearer token: a JWT that your own backend signs for the
+current user. Both examples do this in two small files:
 
-1. Add your example origin under **Allowed origins** (e.g. `http://localhost:3002`).
-2. On `401`, send the user through Agentblit Sign in:
-   `{APP_URL}/chat/authorize?agent_id=…&origin={window.location.origin}`
-   (use `popup=1` for embeds; top-level apps can omit it and handle
-   `/auth/chat/callback`).
-3. Exchange the one-time code: `POST /api/v2/agents/{id}/session` `{ "code" }` → JWT.
-4. Send `Authorization: Bearer <token>` on chat, threads, and upload.
-5. On `403`, the signed-in user is not on the allowlist.
+- `src/app/api/chat-token/route.ts` signs the token on the server.
+- `src/lib/chat-fetch.ts` adds it to each request and renews it on a `401`.
 
-**`full/`** implements this end to end. **`simplest/`** is still public-only —
-copy `full/src/lib/auth.ts` and the callback route when you need gated access.
+Set it up once:
 
-Public agents need no token. For thread separation from a custom origin, send
-`X-Agentblit-User: <stable-anonymous-id>` (public mode only).
+1. Create a secret with `openssl rand -base64 32` and set it as
+   `AGENTBLIT_CHAT_SECRET` in `.env.local`.
+2. In the Agentblit console, open your agent, go to **Channels → Chat template →
+   Manage → Custom UI** and add the same value as a **Shared secret**.
+
+The token needs `sub` (a stable user id) and `exp`. Chats and memory belong to
+`sub`. The examples have no sign-in, so they give each browser a random id. In
+your app, change `currentUserId()` to return your signed-in user.
+
+If your app already issues JWTs, send those and add your public key instead. See
+the [Custom Chat UI guide](https://docs.agentblit.com/docs/chat/custom-ui#access).

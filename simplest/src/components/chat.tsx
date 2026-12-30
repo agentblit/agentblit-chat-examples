@@ -10,6 +10,7 @@ import {
   type UIMessage,
 } from "ai";
 import { useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
+import { chatFetch } from "@/lib/chat-fetch";
 
 type Props = { chatUrl: string };
 
@@ -22,7 +23,7 @@ type Props = { chatUrl: string };
 export function Chat({ chatUrl }: Props) {
   const threadId = useMemo(() => generateId(), []);
   const transport = useMemo(
-    () => new DefaultChatTransport({ api: chatUrl }),
+    () => new DefaultChatTransport({ api: chatUrl, fetch: chatFetch }),
     [chatUrl],
   );
 

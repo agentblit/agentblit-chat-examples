@@ -86,7 +86,7 @@ const components: Components = {
   // Models sometimes invent `attachment:...` URLs for screenshots. Real images
   // arrive as AI SDK file parts; skip these fake markdown images.
   img: ({ src, alt }) => {
-    if (!src || src.startsWith("attachment:")) return null;
+    if (typeof src !== "string" || !src || src.startsWith("attachment:")) return null;
     return (
       <img
         src={src}
