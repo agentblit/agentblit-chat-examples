@@ -1,5 +1,15 @@
 import type { UIMessage } from "ai";
-import { ChatApiError, chatAuthHeaders } from "@/lib/auth";
+import { chatFetch } from "@/lib/chat-fetch";
+
+export class ChatApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "ChatApiError";
+  }
+}
 
 export type ThreadSummary = {
   id: string;
@@ -13,15 +23,8 @@ async function readJson<T>(res: Response): Promise<T & ApiError> {
   return (await res.json()) as T & ApiError;
 }
 
-function headers(agentId: string): HeadersInit {
-  return chatAuthHeaders(agentId);
-}
-
-export async function listThreads(
-  threadsUrl: string,
-  agentId: string,
-): Promise<ThreadSummary[]> {
-  const res = await fetch(threadsUrl, { headers: headers(agentId) });
+export async function listThreads(threadsUrl: string): Promise<ThreadSummary[]> {
+  const res = await chatFetch(threadsUrl);
   const data = await readJson<{ threads?: ThreadSummary[] }>(res);
   if (!res.ok || !data.ok) {
     throw new ChatApiError(data.error ?? "Failed to load threads", res.status);
@@ -32,11 +35,8 @@ export async function listThreads(
 export async function loadThreadMessages(
   threadsUrl: string,
   threadId: string,
-  agentId: string,
 ): Promise<UIMessage[]> {
-  const res = await fetch(`${threadsUrl}/${threadId}/messages`, {
-    headers: headers(agentId),
-  });
+  const res = await chatFetch(`${threadsUrl}/${threadId}/messages`);
   const data = await readJson<{
     messages?: Array<{ id: string; role: string; parts: unknown[] }>;
   }>(res);
@@ -53,11 +53,9 @@ export async function loadThreadMessages(
 export async function deleteThread(
   threadsUrl: string,
   threadId: string,
-  agentId: string,
 ): Promise<void> {
-  const res = await fetch(`${threadsUrl}/${threadId}`, {
+  const res = await chatFetch(`${threadsUrl}/${threadId}`, {
     method: "DELETE",
-    headers: headers(agentId),
   });
   const data = await readJson<Record<string, never>>(res);
   if (!res.ok || !data.ok) {

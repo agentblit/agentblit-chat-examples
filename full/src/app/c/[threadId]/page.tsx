@@ -11,9 +11,9 @@ type Props = {
 
 export default function ThreadPage({ params }: Props) {
   const { threadId } = use(params);
-  const { appUrl, agentId, chatUrl, threadsUrl, uploadUrl } = getConfig();
+  const { chatUrl, threadsUrl, uploadUrl } = getConfig();
 
-  if (!appUrl || !agentId || !chatUrl || !threadsUrl || !uploadUrl) {
+  if (!chatUrl || !threadsUrl || !uploadUrl) {
     return <EnvMissing />;
   }
 
@@ -23,8 +23,6 @@ export default function ThreadPage({ params }: Props) {
 
   return (
     <ChatApp
-      appUrl={appUrl}
-      agentId={agentId}
       chatUrl={chatUrl}
       threadsUrl={threadsUrl}
       uploadUrl={uploadUrl}
